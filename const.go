@@ -1,17 +1,10 @@
 // MIT License (MIT)
 
-// WARNING: This file has automatically been generated on Mon, 14 Aug 2017 17:55:26 CEST.
-// By https://git.io/c-for-go. DO NOT EDIT.
+// Constants extracted from linux/uinput.h and linux/input-event-codes.h
+// (generated in 2017 with https://github.com/xlab/c-for-go, now maintained
+// as plain Go so the package builds without cgo).
 
 package uinput
-
-/*
-#include <linux/uinput.h>
-#include <linux/input-event-codes.h>
-#include <stdlib.h>
-#include "cgo_helpers.h"
-*/
-import "C"
 
 const (
 	// UINPUT_VERSION as defined in linux/uinput.h:45
@@ -76,22 +69,6 @@ const (
 	BUS_CEC = 30
 	// BUS_INTEL_ISHTP as defined in linux/input.h:249
 	BUS_INTEL_ISHTP = 31
-	// _IOC_NRBITS as defined in asm-generic/ioctl.h:22
-	_IOC_NRBITS = 8
-	// _IOC_TYPEBITS as defined in asm-generic/ioctl.h:23
-	_IOC_TYPEBITS = 8
-	// _IOC_SIZEBITS as defined in asm-generic/ioctl.h:31
-	_IOC_SIZEBITS = 14
-	// _IOC_DIRBITS as defined in asm-generic/ioctl.h:35
-	_IOC_DIRBITS = 2
-	// _IOC_NRMASK as defined in asm-generic/ioctl.h:38
-	_IOC_NRMASK = 255
-	// _IOC_TYPEMASK as defined in asm-generic/ioctl.h:39
-	_IOC_TYPEMASK = 255
-	// _IOC_SIZEMASK as defined in asm-generic/ioctl.h:40
-	_IOC_SIZEMASK = 16383
-	// _IOC_DIRMASK as defined in asm-generic/ioctl.h:41
-	_IOC_DIRMASK = 3
 	// _IOC_NRSHIFT as defined in asm-generic/ioctl.h:43
 	_IOC_NRSHIFT = 0
 	// _IOC_TYPESHIFT as defined in asm-generic/ioctl.h:44
@@ -100,8 +77,6 @@ const (
 	_IOC_SIZESHIFT = 16
 	// _IOC_DIRSHIFT as defined in asm-generic/ioctl.h:46
 	_IOC_DIRSHIFT = 30
-	// _IOC_NONE as defined in asm-generic/ioctl.h:54
-	_IOC_NONE = 0
 	// _IOC_WRITE as defined in asm-generic/ioctl.h:58
 	_IOC_WRITE = 1
 	// _IOC_READ as defined in asm-generic/ioctl.h:62
@@ -1403,9 +1378,3 @@ const (
 	// REP_CNT as defined in linux/input-event-codes.h:825
 	REP_CNT = 2
 )
-
-// _ItimerWhich as declared in sys/time.h:88
-type _ItimerWhich int32
-
-// _ItimerWhich enumeration from sys/time.h:88
-const ()

@@ -1,8 +1,12 @@
-all:
-	c-for-go -out .. uinput.yml
+.PHONY: all test vet lint
 
-clean:
-	rm -f cgo_helpers.h cgo_helpers.go const.go doc.go types.go
+all: vet lint test
+
+vet:
+	go vet ./...
+
+lint:
+	golangci-lint run ./...
 
 test:
-	go build
+	go test -race ./...

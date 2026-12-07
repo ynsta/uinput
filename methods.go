@@ -25,93 +25,135 @@
 package uinput
 
 import (
-	"C"
+	"errors"
 	"fmt"
-	"log"
 	"os"
+	"runtime"
+	"sync"
 	"syscall"
 	"unsafe"
 )
 
+// sizeofInt is sizeof(int) on every Linux architecture.
+const sizeofInt = 4
+
 const (
-	// UI_SET_EVBIT ioctl code from uintput.h _IOW(UINPUT_IOCTL_BASE, 100, int)
+	// UI_SET_EVBIT ioctl code from uintput.h _IOW(UINPUT_IOCTL_BASE, 100, int).
 	UI_SET_EVBIT = (((_IOC_WRITE) << _IOC_DIRSHIFT) |
 		((UINPUT_IOCTL_BASE) << _IOC_TYPESHIFT) |
 		((100) << _IOC_NRSHIFT) |
-		((C.sizeof_int) << _IOC_SIZESHIFT))
+		((sizeofInt) << _IOC_SIZESHIFT))
 
-	// UI_SET_KEYBIT ioctl code from uintput.h _IOW(UINPUT_IOCTL_BASE, 101, int)
+	// UI_SET_KEYBIT ioctl code from uintput.h _IOW(UINPUT_IOCTL_BASE, 101, int).
 	UI_SET_KEYBIT = (((_IOC_WRITE) << _IOC_DIRSHIFT) |
 		((UINPUT_IOCTL_BASE) << _IOC_TYPESHIFT) |
 		((101) << _IOC_NRSHIFT) |
-		((C.sizeof_int) << _IOC_SIZESHIFT))
+		((sizeofInt) << _IOC_SIZESHIFT))
 
-	// UI_SET_RELBIT ioctl code from uintput.h _IOW(UINPUT_IOCTL_BASE, 102, int)
+	// UI_SET_RELBIT ioctl code from uintput.h _IOW(UINPUT_IOCTL_BASE, 102, int).
 	UI_SET_RELBIT = (((_IOC_WRITE) << _IOC_DIRSHIFT) |
 		((UINPUT_IOCTL_BASE) << _IOC_TYPESHIFT) |
 		((102) << _IOC_NRSHIFT) |
-		((C.sizeof_int) << _IOC_SIZESHIFT))
+		((sizeofInt) << _IOC_SIZESHIFT))
 
-	// UI_SET_ABSBIT ioctl code from uintput.h _IOW(UINPUT_IOCTL_BASE, 103, int)
+	// UI_SET_ABSBIT ioctl code from uintput.h _IOW(UINPUT_IOCTL_BASE, 103, int).
 	UI_SET_ABSBIT = (((_IOC_WRITE) << _IOC_DIRSHIFT) |
 		((UINPUT_IOCTL_BASE) << _IOC_TYPESHIFT) |
 		((103) << _IOC_NRSHIFT) |
-		((C.sizeof_int) << _IOC_SIZESHIFT))
+		((sizeofInt) << _IOC_SIZESHIFT))
+
+	// UI_SET_MSCBIT ioctl code from uintput.h _IOW(UINPUT_IOCTL_BASE, 104, int).
+	UI_SET_MSCBIT = (((_IOC_WRITE) << _IOC_DIRSHIFT) |
+		((UINPUT_IOCTL_BASE) << _IOC_TYPESHIFT) |
+		((104) << _IOC_NRSHIFT) |
+		((sizeofInt) << _IOC_SIZESHIFT))
 )
 
-// WriteDeviceInterface define the minimal function to be implemented by a output device
+// uiGetSysname returns the UI_GET_SYSNAME(len) ioctl code from uinput.h
+// _IOC(_IOC_READ, UINPUT_IOCTL_BASE, 44, len).
+func uiGetSysname(length int) uintptr {
+	return uintptr(_IOC_READ)<<_IOC_DIRSHIFT |
+		uintptr(UINPUT_IOCTL_BASE)<<_IOC_TYPESHIFT |
+		uintptr(44)<<_IOC_NRSHIFT |
+		uintptr(length)<<_IOC_SIZESHIFT
+}
+
+// DefaultPath is the default uinput device node.
+const DefaultPath = "/dev/uinput"
+
+// ErrNotOpen is returned when using a WriteDevice that has not been opened.
+var ErrNotOpen = errors.New("uinput: device not open")
+
+// WriteDeviceInterface define the minimal function to be implemented by a output device.
 type WriteDeviceInterface interface {
 	Open() error
 	Close()
 	Write([]byte) (int, error)
-	IOCtl(uintptr, interface{}) error
+	IOCtl(uintptr, any) error
 }
 
-// WriteDevice is the actual WriteDeviceInterface
+// WriteDevice is the actual WriteDeviceInterface.
 type WriteDevice struct {
-	fd *os.File
+	// Path is the uinput device node, DefaultPath when empty.
+	Path string
+	fd   *os.File
 }
 
 // UInput struct used to store the device interface and
-// a map used as a sef of pressed keys
+// a map used as a set of pressed keys.
+// Its methods are safe for concurrent use.
 type UInput struct {
+	mu            sync.Mutex
 	wd            WriteDeviceInterface
 	keyPressedMap map[EventCode]bool
 }
 
-// EventCode is used for all UInput Events
+// EventCode is used for all UInput Events.
 type EventCode uint16
 
-// EventValue is used for all UInput Events Value
+// EventValue is used for all UInput Events Value.
 type EventValue int32
 
-// AxisSetup is the struct that must be used to initialize an ABS Event
+// AxisSetup is the struct that must be used to initialize an ABS Event.
 type AxisSetup struct {
 	Code                 EventCode
 	Min, Max, Fuzz, Flat EventValue
 }
 
 // Open implements WriteDeviceInterface Open for WriteDevice
-// It opens the uinput device for writing
+// It opens the uinput device for writing.
 func (wd *WriteDevice) Open() error {
-	// open uinput device
-	var err error
-	if wd.fd == nil {
-		if wd.fd, err = os.OpenFile("/dev/uinput", os.O_WRONLY, 0); err != nil {
-			log.Fatal(err)
-		}
+	if wd.fd != nil {
+		return nil
 	}
-	return err
+	path := wd.Path
+	if path == "" {
+		path = DefaultPath
+	}
+	fd, err := os.OpenFile(path, os.O_WRONLY|syscall.O_CLOEXEC, 0) //nolint:gosec // path is chosen by the caller on purpose
+	if err != nil {
+		return fmt.Errorf("uinput: open: %w", err)
+	}
+	wd.fd = fd
+	return nil
 }
 
 // Close implements WriteDeviceInterface Close for WriteDevice
-// It Closes the device if opened and sends an UI_DEV_DESTROY ioctl
+// It Closes the device if opened and sends an UI_DEV_DESTROY ioctl.
 func (wd *WriteDevice) Close() {
+	_ = wd.Destroy()
+}
 
-	if wd.fd != nil {
-		wd.IOCtl(UI_DEV_DESTROY, 0)
-		wd.fd.Close()
+// Destroy sends an UI_DEV_DESTROY ioctl and closes the device if opened,
+// reporting errors. It is a no-op on a device that is not open.
+func (wd *WriteDevice) Destroy() error {
+	if wd.fd == nil {
+		return nil
 	}
+	errDestroy := wd.IOCtl(UI_DEV_DESTROY, 0)
+	errClose := wd.fd.Close()
+	wd.fd = nil
+	return errors.Join(errDestroy, errClose)
 }
 
 // Write implements WriteDeviceInterface Write for WriteDevice
@@ -119,11 +161,21 @@ func (wd *WriteDevice) Close() {
 // It returns the number of bytes written and an error, if any.
 // Write returns a non-nil error when n != len(b).
 func (wd *WriteDevice) Write(b []byte) (int, error) {
-	return wd.fd.Write(b)
+	if wd.fd == nil {
+		return 0, ErrNotOpen
+	}
+	n, err := wd.fd.Write(b)
+	if err != nil {
+		return n, fmt.Errorf("uinput: %w", err)
+	}
+	return n, nil
 }
 
-// IOCtl implements WriteDeviceInterface IOCtl for WriteDevice
-func (wd *WriteDevice) IOCtl(request uintptr, data interface{}) error {
+// IOCtl implements WriteDeviceInterface IOCtl for WriteDevice.
+func (wd *WriteDevice) IOCtl(request uintptr, data any) error {
+	if wd.fd == nil {
+		return ErrNotOpen
+	}
 	var arg uintptr
 
 	switch dt := data.(type) {
@@ -133,12 +185,19 @@ func (wd *WriteDevice) IOCtl(request uintptr, data interface{}) error {
 		arg = uintptr(dt)
 	case int:
 		arg = uintptr(dt)
+	case []byte:
+		if len(dt) == 0 {
+			return errors.New("ioctl: empty buffer")
+		}
+		arg = uintptr(unsafe.Pointer(unsafe.SliceData(dt))) //nolint:gosec // buffer kept alive until the syscall returns
 	default:
 		return fmt.Errorf("ioctl: Unable to convert: %T", data)
 	}
 
-	if _, _, err := syscall.Syscall(syscall.SYS_IOCTL, wd.fd.Fd(), request, arg); err != 0 {
-		return fmt.Errorf("ioctl: %s", err.Error())
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, wd.fd.Fd(), request, arg)
+	runtime.KeepAlive(data)
+	if errno != 0 {
+		return fmt.Errorf("ioctl: %w", errno)
 	}
 
 	return nil
@@ -146,7 +205,7 @@ func (wd *WriteDevice) IOCtl(request uintptr, data interface{}) error {
 
 // Init initializes the uinput device.
 // It opens it if not already opened
-// Init returns a non-nil error if not correctly initialized
+// Init returns a non-nil error if not correctly initialized.
 func (ui *UInput) Init(
 	wd WriteDeviceInterface,
 	name string,
@@ -154,160 +213,59 @@ func (ui *UInput) Init(
 	keys, rels []EventCode,
 	axes []AxisSetup,
 	keyboard bool) error {
-
-	ui.wd = wd
-
-	var uidev UInputUserDev
-
-	// copy Name
-	for i, v := range name {
-		if i >= len(uidev.Name)-1 {
-			break
-		}
-		uidev.Name[i] = byte(v)
-	}
-
-	uidev.Id.Bustype = BUS_USB
-	uidev.Id.Vendor = vendor
-	uidev.Id.Product = product
-	uidev.Id.Version = version
-
-	if err := ui.setupKeys(keys); err != nil {
-		return err
-	}
-	if err := ui.setupAxes(axes, &uidev); err != nil {
-		return err
-	}
-	if err := ui.setupRels(rels); err != nil {
-		return err
-	}
-	if keyboard {
-		if err := ui.setupKeyboard(); err != nil {
-			return err
-		}
-	}
-	ref, _ := uidev.PassRef()
-	defer uidev.Free()
-
-	// Write
-	ui.wd.Write((*[sizeOfStructUinputUserDevValue]byte)(unsafe.Pointer(ref))[:])
-
-	if err := ui.wd.IOCtl(UI_DEV_CREATE, 0); err != nil {
-		return err
-	}
-	return nil
-}
-
-func (ui *UInput) setupKeys(keys []EventCode) error {
-
-	if len(keys) > 0 {
-		if err := ui.wd.IOCtl(UI_SET_EVBIT, EV_KEY); err != nil {
-			return err
-		}
-	}
-	for _, key := range keys {
-		if err := ui.wd.IOCtl(UI_SET_KEYBIT, key); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (ui *UInput) setupRels(rels []EventCode) error {
-
-	if len(rels) > 0 {
-		if err := ui.wd.IOCtl(UI_SET_EVBIT, EV_REL); err != nil {
-			return err
-		}
-	}
-	for _, rel := range rels {
-		if err := ui.wd.IOCtl(UI_SET_RELBIT, rel); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (ui *UInput) setupAxes(axes []AxisSetup, uidev *UInputUserDev) error {
-	if len(axes) > 0 {
-		if err := ui.wd.IOCtl(UI_SET_EVBIT, EV_ABS); err != nil {
-			return err
-		}
-	}
-	for _, axis := range axes {
-		if err := ui.wd.IOCtl(UI_SET_ABSBIT, axis.Code); err != nil {
-			return err
-		}
-		uidev.Absmin[axis.Code] = int32(axis.Min)
-		uidev.Absmax[axis.Code] = int32(axis.Max)
-		uidev.Absfuzz[axis.Code] = int32(axis.Fuzz)
-		uidev.Absflat[axis.Code] = int32(axis.Flat)
-	}
-	return nil
-}
-
-func (ui *UInput) setupKeyboard() error {
-	if err := ui.wd.IOCtl(UI_SET_EVBIT, EV_MSC); err != nil {
-		return err
-	}
-	if err := ui.wd.IOCtl(UI_SET_EVBIT, MSC_SCAN); err != nil {
-		return err
-	}
-	if err := ui.wd.IOCtl(UI_SET_EVBIT, EV_REP); err != nil {
-		return err
-	}
-	return nil
-}
-
-func (ui *UInput) genEvent(eventType uint16, code EventCode, value EventValue) error {
-
-	ev := InputEvent{
-		Type:  eventType,
-		Code:  uint16(code),
-		Value: int32(value),
-	}
-
-	ref, _ := ev.PassRef()
-	defer ev.Free()
-
-	_, err := ui.wd.Write((*[sizeOfStructInputEventValue]byte)(unsafe.Pointer(ref))[:])
-
-	return err
+	return ui.init(wd, name, InputId{
+		Bustype: BUS_USB,
+		Vendor:  vendor,
+		Product: product,
+		Version: version,
+	}, keys, rels, axes, keyboard)
 }
 
 // KeyEvent generates a code key event with value
-// KEyEvent returns a non-nil error if not correctly generated
+// KEyEvent returns a non-nil error if not correctly generated.
 func (ui *UInput) KeyEvent(code EventCode, value EventValue) error {
+	ui.mu.Lock()
+	defer ui.mu.Unlock()
 	return ui.genEvent(EV_KEY, code, value)
 }
 
 // AbsEvent generates a code axis event with value
-// AbsEvent returns a non-nil error if not correctly generated
+// AbsEvent returns a non-nil error if not correctly generated.
 func (ui *UInput) AbsEvent(code EventCode, value EventValue) error {
+	ui.mu.Lock()
+	defer ui.mu.Unlock()
 	return ui.genEvent(EV_ABS, code, value)
 }
 
 // RelEvent generates a code rel event with value
-// RelEvent returns a non-nil error if not correctly generated
+// RelEvent returns a non-nil error if not correctly generated.
 func (ui *UInput) RelEvent(code EventCode, value EventValue) error {
+	ui.mu.Lock()
+	defer ui.mu.Unlock()
 	return ui.genEvent(EV_REL, code, value)
 }
 
 // ScanEvent generates a MSC_SCAN EV_MSC event with value
-// ScanEvent returns a non-nil error if not correctly generated
+// ScanEvent returns a non-nil error if not correctly generated.
 func (ui *UInput) ScanEvent(value EventValue) error {
+	ui.mu.Lock()
+	defer ui.mu.Unlock()
 	return ui.genEvent(EV_MSC, MSC_SCAN, value)
 }
 
 // SynEvent generates a SYN_REPORT EV_SYN event with value
-// SynEvent returns a non-nil error if not correctly generated
+// SynEvent returns a non-nil error if not correctly generated.
 func (ui *UInput) SynEvent() error {
+	ui.mu.Lock()
+	defer ui.mu.Unlock()
 	return ui.genEvent(EV_SYN, SYN_REPORT, 0)
 }
 
 // SetDelayPeriod sets the EV_REP REP_DELAY and REP_PERIODS
-// SetDelayPeriod returns a non-nil error if not correctly set
+// SetDelayPeriod returns a non-nil error if not correctly set.
 func (ui *UInput) SetDelayPeriod(delay, period EventValue) error {
+	ui.mu.Lock()
+	defer ui.mu.Unlock()
 	if err := ui.genEvent(EV_REP, REP_DELAY, delay); err != nil {
 		return err
 	}
@@ -317,7 +275,7 @@ func (ui *UInput) SetDelayPeriod(delay, period EventValue) error {
 	return nil
 }
 
-// scans map keys EventCodes to ScanCodes as recorded from a logitech keyboard
+// scans map keys EventCodes to ScanCodes as recorded from a logitech keyboard.
 var scans = map[EventCode]EventValue{
 	KEY_ESC:          0x70029,
 	KEY_F1:           0x7003a,
@@ -440,21 +398,26 @@ var scans = map[EventCode]EventValue{
 // It also generates a SynEvent if at least one new key is pressed.
 // KeyPressed returns a non-nil error if events not correctly generated.
 func (ui *UInput) KeyPressed(codes []EventCode) error {
+	ui.mu.Lock()
+	defer ui.mu.Unlock()
+	if ui.keyPressedMap == nil {
+		ui.keyPressedMap = make(map[EventCode]bool)
+	}
 	gensyn := false
 	for _, k := range codes {
 		if _, isin := ui.keyPressedMap[k]; !isin {
 			gensyn = true
 			ui.keyPressedMap[k] = true
-			if err := ui.ScanEvent(scans[k]); err != nil {
+			if err := ui.scanEvent(k); err != nil {
 				return err
 			}
-			if err := ui.KeyEvent(k, 1); err != nil {
+			if err := ui.genEvent(EV_KEY, k, 1); err != nil {
 				return err
 			}
 		}
 	}
 	if gensyn {
-		return ui.SynEvent()
+		return ui.genEvent(EV_SYN, SYN_REPORT, 0)
 	}
 	return nil
 }
@@ -464,17 +427,19 @@ func (ui *UInput) KeyPressed(codes []EventCode) error {
 // It also generates a SynEvent if at least one new key is released.
 // KeyReleased returns a non-nil error if events not correctly generated.
 func (ui *UInput) KeyReleased(codes []EventCode) error {
+	ui.mu.Lock()
+	defer ui.mu.Unlock()
 	gensyn := false
 
 	// with no argument release all pressed keys
-	if len(codes) <= 0 {
+	if len(codes) == 0 {
 		for k := range ui.keyPressedMap {
 			gensyn = true
 			delete(ui.keyPressedMap, k)
-			if err := ui.ScanEvent(scans[k]); err != nil {
+			if err := ui.scanEvent(k); err != nil {
 				return err
 			}
-			if err := ui.KeyEvent(k, 0); err != nil {
+			if err := ui.genEvent(EV_KEY, k, 0); err != nil {
 				return err
 			}
 		}
@@ -484,16 +449,172 @@ func (ui *UInput) KeyReleased(codes []EventCode) error {
 		if _, isin := ui.keyPressedMap[k]; isin {
 			gensyn = true
 			delete(ui.keyPressedMap, k)
-			if err := ui.ScanEvent(scans[k]); err != nil {
+			if err := ui.scanEvent(k); err != nil {
 				return err
 			}
-			if err := ui.KeyEvent(k, 0); err != nil {
+			if err := ui.genEvent(EV_KEY, k, 0); err != nil {
 				return err
 			}
 		}
 	}
 	if gensyn {
-		return ui.SynEvent()
+		return ui.genEvent(EV_SYN, SYN_REPORT, 0)
 	}
 	return nil
+}
+
+func (ui *UInput) init(
+	wd WriteDeviceInterface,
+	name string,
+	id InputId,
+	keys, rels []EventCode,
+	axes []AxisSetup,
+	keyboard bool) error {
+	ui.mu.Lock()
+	defer ui.mu.Unlock()
+
+	ui.wd = wd
+	ui.keyPressedMap = make(map[EventCode]bool)
+
+	var uidev UInputUserDev
+
+	// copy Name, keeping a trailing NUL
+	copy(uidev.Name[:len(uidev.Name)-1], name)
+
+	uidev.Id = id
+
+	if err := ui.setupKeys(keys); err != nil {
+		return err
+	}
+	if err := ui.setupAxes(axes, &uidev); err != nil {
+		return err
+	}
+	if err := ui.setupRels(rels); err != nil {
+		return err
+	}
+	if keyboard {
+		if err := ui.setupKeyboard(); err != nil {
+			return err
+		}
+	}
+	b, err := uidev.MarshalBinary()
+	if err != nil {
+		return err
+	}
+	if err := ui.write(b); err != nil {
+		return err
+	}
+
+	if err := ui.ioctl(UI_DEV_CREATE, 0); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (ui *UInput) setupKeys(keys []EventCode) error {
+	if len(keys) > 0 {
+		if err := ui.ioctl(UI_SET_EVBIT, EV_KEY); err != nil {
+			return err
+		}
+	}
+	for _, key := range keys {
+		if err := ui.ioctl(UI_SET_KEYBIT, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (ui *UInput) setupRels(rels []EventCode) error {
+	if len(rels) > 0 {
+		if err := ui.ioctl(UI_SET_EVBIT, EV_REL); err != nil {
+			return err
+		}
+	}
+	for _, rel := range rels {
+		if err := ui.ioctl(UI_SET_RELBIT, rel); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (ui *UInput) setupAxes(axes []AxisSetup, uidev *UInputUserDev) error {
+	if len(axes) > 0 {
+		if err := ui.ioctl(UI_SET_EVBIT, EV_ABS); err != nil {
+			return err
+		}
+	}
+	for _, axis := range axes {
+		if int(axis.Code) >= len(uidev.Absmin) {
+			return fmt.Errorf("uinput: invalid axis code %d", axis.Code)
+		}
+		if err := ui.ioctl(UI_SET_ABSBIT, axis.Code); err != nil {
+			return err
+		}
+		uidev.Absmin[axis.Code] = int32(axis.Min)
+		uidev.Absmax[axis.Code] = int32(axis.Max)
+		uidev.Absfuzz[axis.Code] = int32(axis.Fuzz)
+		uidev.Absflat[axis.Code] = int32(axis.Flat)
+	}
+	return nil
+}
+
+func (ui *UInput) setupKeyboard() error {
+	if err := ui.ioctl(UI_SET_EVBIT, EV_MSC); err != nil {
+		return err
+	}
+	if err := ui.ioctl(UI_SET_MSCBIT, MSC_SCAN); err != nil {
+		return err
+	}
+	if err := ui.ioctl(UI_SET_EVBIT, EV_REP); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (ui *UInput) genEvent(eventType uint16, code EventCode, value EventValue) error {
+	ev := InputEvent{
+		Type:  eventType,
+		Code:  uint16(code),
+		Value: int32(value),
+	}
+
+	b, err := ev.MarshalBinary()
+	if err != nil {
+		return err
+	}
+	return ui.write(b)
+}
+
+// write sends b to the device and reports short writes as errors.
+func (ui *UInput) write(b []byte) error {
+	if ui.wd == nil {
+		return ErrNotOpen
+	}
+	n, err := ui.wd.Write(b)
+	if err != nil {
+		return fmt.Errorf("uinput: write: %w", err)
+	}
+	if n != len(b) {
+		return fmt.Errorf("uinput: short write (%d/%d bytes)", n, len(b))
+	}
+	return nil
+}
+
+// ioctl sends an ioctl to the device, wrapping errors with the request code.
+func (ui *UInput) ioctl(request uintptr, data any) error {
+	if err := ui.wd.IOCtl(request, data); err != nil {
+		return fmt.Errorf("uinput: ioctl %#x: %w", request, err)
+	}
+	return nil
+}
+
+// scanEvent sends the scan code of k when it is known.
+func (ui *UInput) scanEvent(k EventCode) error {
+	scan, ok := scans[k]
+	if !ok {
+		return nil
+	}
+	return ui.genEvent(EV_MSC, MSC_SCAN, scan)
 }

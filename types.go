@@ -1,79 +1,88 @@
 // MIT License (MIT)
 
-// WARNING: This file has automatically been generated on Mon, 14 Aug 2017 17:55:26 CEST.
-// By https://git.io/c-for-go. DO NOT EDIT.
-
 package uinput
 
-/*
-#include <linux/uinput.h>
-#include <linux/input-event-codes.h>
-#include <stdlib.h>
-#include "cgo_helpers.h"
-*/
-import "C"
+import (
+	"bytes"
+	"encoding/binary"
+	"syscall"
+)
 
-// InputEvent as declared in linux/input.h:23
+// InputEvent as declared in linux/input.h.
+// The timestamp is left to zero: the kernel fills it in.
 type InputEvent struct {
-	Type           uint16
-	Code           uint16
-	Value          int32
-	ref44438961    *C.struct_input_event
-	allocs44438961 interface{}
+	Type  uint16
+	Code  uint16
+	Value int32
 }
 
-// InputId as declared in linux/input.h:40
+// InputId as declared in linux/input.h.
 type InputId struct {
-	Bustype        uint16
-	Vendor         uint16
-	Product        uint16
-	Version        uint16
-	refb2752280    *C.struct_input_id
-	allocsb2752280 interface{}
+	Bustype uint16
+	Vendor  uint16
+	Product uint16
+	Version uint16
 }
 
-// UInputAbsSetup as declared in linux/uinput.h:101
+// UInputAbsSetup as declared in linux/uinput.h.
 type UInputAbsSetup struct {
-	Code           uint16
-	ref751a0800    *C.struct_uinput_abs_setup
-	allocs751a0800 interface{}
+	Code uint16
 }
 
-// UInputFfErase as declared in linux/uinput.h:55
+// UInputFfErase as declared in linux/uinput.h.
 type UInputFfErase struct {
-	RequestId      uint32
-	Retval         int32
-	EffectId       uint32
-	reff7f7edee    *C.struct_uinput_ff_erase
-	allocsf7f7edee interface{}
+	RequestId uint32
+	Retval    int32
+	EffectId  uint32
 }
 
-// UInputFfUpload as declared in linux/uinput.h:48
+// UInputFfUpload as declared in linux/uinput.h.
 type UInputFfUpload struct {
-	RequestId      uint32
-	Retval         int32
-	ref25b46468    *C.struct_uinput_ff_upload
-	allocs25b46468 interface{}
+	RequestId uint32
+	Retval    int32
 }
 
-// UInputSetup as declared in linux/uinput.h:66
+// UInputSetup as declared in linux/uinput.h.
 type UInputSetup struct {
-	Id             InputId
-	Name           [80]byte
-	FfEffectsMax   uint32
-	ref8f941cb8    *C.struct_uinput_setup
-	allocs8f941cb8 interface{}
+	Id           InputId
+	Name         [UINPUT_MAX_NAME_SIZE]byte
+	FfEffectsMax uint32
 }
 
-// UInputUserDev as declared in linux/uinput.h:222
+// UInputUserDev as declared in linux/uinput.h (struct uinput_user_dev).
 type UInputUserDev struct {
-	Name           [80]byte
-	Id             InputId
-	FfEffectsMax   uint32
-	Absmax         [64]int32
-	Absmin         [64]int32
-	Absfuzz        [64]int32
-	Absflat        [64]int32
-	ref8bb14617    *C.struct_uinput_user_dev
-	allocs8bb14617 interface{}
+	Name         [UINPUT_MAX_NAME_SIZE]byte
+	Id           InputId
+	FfEffectsMax uint32
+	Absmax       [ABS_CNT]int32
+	Absmin       [ABS_CNT]int32
+	Absfuzz      [ABS_CNT]int32
+	Absflat      [ABS_CNT]int32
+}
+
+// rawInputEvent mirrors the kernel struct input_event layout,
+// including the struct timeval whose size depends on the architecture.
+type rawInputEvent struct {
+	Time  syscall.Timeval
+	Type  uint16
+	Code  uint16
+	Value int32
+}
+
+// MarshalBinary returns the native kernel representation of the event.
+func (ev InputEvent) MarshalBinary() ([]byte, error) {
+	var buf bytes.Buffer
+	err := binary.Write(&buf, binary.NativeEndian, rawInputEvent{
+		Type:  ev.Type,
+		Code:  ev.Code,
+		Value: ev.Value,
+	})
+	return buf.Bytes(), err
+}
+
+// MarshalBinary returns the native kernel representation of the device setup.
+func (dev *UInputUserDev) MarshalBinary() ([]byte, error) {
+	var buf bytes.Buffer
+	err := binary.Write(&buf, binary.NativeEndian, dev)
+	return buf.Bytes(), err
 }

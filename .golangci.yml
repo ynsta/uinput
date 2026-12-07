@@ -1,0 +1,68 @@
+version: "2"
+run:
+  tests: false
+linters:
+  default: all
+  disable:
+    - depguard
+    - err113
+    - exhaustruct
+    - exhaustruct_v5
+    - funlen
+    - gochecknoglobals
+    - gochecknoinits
+    - goconst
+    - gomodguard # deprecated, replaced by gomodguard_v2
+    - godoclint
+    - inamedparam
+    - lll
+    - mnd
+    - nlreturn
+    - noinlineerr
+    - nestif
+    - nolintlint
+    - tagliatelle
+    - varnamelen
+    - wsl
+    - wsl_v5
+  exclusions:
+    generated: lax
+    rules:
+      # Constants and struct names mirror the Linux kernel headers
+      # (KEY_A, ABS_X, InputId, UInputUserDev...) and are public API.
+      - path: const\.go
+        linters:
+          - godot
+          - revive
+      - linters:
+          - revive
+        text: "var-naming:|stutters"
+      # The example is a command line program.
+      - path: examples/
+        linters:
+          - forbidigo
+    paths:
+      - vendor
+      - third_party
+      - ".*\\.pb\\.go$"
+      - ".*\\.pb\\.gw\\.go$"
+      - ".*_grpc\\.pb\\.go$"
+      - ".*\\.gen\\.go$"
+      - ".*_gen\\.go$"
+      - ".*\\.generated\\.go$"
+issues:
+  max-same-issues: 5
+formatters:
+  enable:
+    - gofmt
+  exclusions:
+    generated: lax
+    paths:
+      - vendor
+      - third_party
+      - ".*\\.pb\\.go$"
+      - ".*\\.pb\\.gw\\.go$"
+      - ".*_grpc\\.pb\\.go$"
+      - ".*\\.gen\\.go$"
+      - ".*_gen\\.go$"
+      - ".*\\.generated\\.go$"

@@ -25,9 +25,9 @@
 package uinput
 
 import (
+	"bytes"
 	"encoding/hex"
 	"fmt"
-	"reflect"
 	"testing"
 )
 
@@ -39,7 +39,9 @@ type fakeWriteDevice struct {
 	writeCountBeforeError int
 	writeBList            [][]byte
 	iOCtlRequestList      []uintptr
-	iOCtlDataList         []interface{}
+	iOCtlDataList         []any
+	sysname               string
+	closed                bool
 }
 
 func (wd *fakeWriteDevice) Open() error {
@@ -47,6 +49,7 @@ func (wd *fakeWriteDevice) Open() error {
 }
 
 func (wd *fakeWriteDevice) Close() {
+	wd.closed = true
 }
 
 func (wd *fakeWriteDevice) Write(b []byte) (int, error) {
@@ -60,12 +63,15 @@ func (wd *fakeWriteDevice) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-func (wd *fakeWriteDevice) IOCtl(request uintptr, data interface{}) error {
+func (wd *fakeWriteDevice) IOCtl(request uintptr, data any) error {
 	if wd.iOCtlErrors {
 		if wd.iOCtlCountBeforeError == 0 {
 			return fmt.Errorf("IOCtl: test error")
 		}
 		wd.iOCtlCountBeforeError--
+	}
+	if b, ok := data.([]byte); ok {
+		copy(b, wd.sysname)
 	}
 	wd.iOCtlRequestList = append(wd.iOCtlRequestList, request)
 	wd.iOCtlDataList = append(wd.iOCtlDataList, data)
@@ -111,7 +117,7 @@ func testWdOperations(
 			len(wd.writeBList))
 	} else {
 		for i := range wd.writeBList {
-			if !reflect.DeepEqual(wd.writeBList[i], awaitedWRBufList[i]) {
+			if !bytes.Equal(wd.writeBList[i], awaitedWRBufList[i]) {
 				t.Errorf("Write operation %d differs\nWanted:\n%s\nGot:\n%s",
 					i,
 					hex.Dump(awaitedWRBufList[i]),
@@ -183,7 +189,7 @@ func TestUInput_Init(t *testing.T) {
 				version:  uint16(0x9abc),
 				keys:     []EventCode{BTN_START, BTN_A},
 				rels:     []EventCode{KEY_ENTER},
-				axes:     []AxisSetup{AxisSetup{Code: ABS_X, Min: -32768, Max: 32767, Fuzz: 16, Flat: 128}},
+				axes:     []AxisSetup{{Code: ABS_X, Min: -32768, Max: 32767, Fuzz: 16, Flat: 128}},
 				keyboard: false,
 			},
 			wantErr: false,
@@ -294,7 +300,7 @@ func TestUInput_setupKeys(t *testing.T) {
 		args    args
 		wantErr bool
 	}{
-	// TODO: Add test cases.
+		// TODO: Add test cases.
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -324,7 +330,7 @@ func TestUInput_setupRels(t *testing.T) {
 		args    args
 		wantErr bool
 	}{
-	// TODO: Add test cases.
+		// TODO: Add test cases.
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -355,7 +361,7 @@ func TestUInput_setupAxes(t *testing.T) {
 		args    args
 		wantErr bool
 	}{
-	// TODO: Add test cases.
+		// TODO: Add test cases.
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -381,7 +387,7 @@ func TestUInput_setupKeyboard(t *testing.T) {
 		fields  fields
 		wantErr bool
 	}{
-	// TODO: Add test cases.
+		// TODO: Add test cases.
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -413,7 +419,7 @@ func TestUInput_genEvent(t *testing.T) {
 		args    args
 		wantErr bool
 	}{
-	// TODO: Add test cases.
+		// TODO: Add test cases.
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -444,7 +450,7 @@ func TestUInput_KeyEvent(t *testing.T) {
 		args    args
 		wantErr bool
 	}{
-	// TODO: Add test cases.
+		// TODO: Add test cases.
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -475,7 +481,7 @@ func TestUInput_AbsEvent(t *testing.T) {
 		args    args
 		wantErr bool
 	}{
-	// TODO: Add test cases.
+		// TODO: Add test cases.
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -506,7 +512,7 @@ func TestUInput_RelEvent(t *testing.T) {
 		args    args
 		wantErr bool
 	}{
-	// TODO: Add test cases.
+		// TODO: Add test cases.
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -536,7 +542,7 @@ func TestUInput_ScanEvent(t *testing.T) {
 		args    args
 		wantErr bool
 	}{
-	// TODO: Add test cases.
+		// TODO: Add test cases.
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -562,7 +568,7 @@ func TestUInput_SynEvent(t *testing.T) {
 		fields  fields
 		wantErr bool
 	}{
-	// TODO: Add test cases.
+		// TODO: Add test cases.
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -593,7 +599,7 @@ func TestUInput_SetDelayPeriod(t *testing.T) {
 		args    args
 		wantErr bool
 	}{
-	// TODO: Add test cases.
+		// TODO: Add test cases.
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -623,7 +629,7 @@ func TestUInput_KeyPressed(t *testing.T) {
 		args    args
 		wantErr bool
 	}{
-	// TODO: Add test cases.
+		// TODO: Add test cases.
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -653,7 +659,7 @@ func TestUInput_KeyReleased(t *testing.T) {
 		args    args
 		wantErr bool
 	}{
-	// TODO: Add test cases.
+		// TODO: Add test cases.
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
